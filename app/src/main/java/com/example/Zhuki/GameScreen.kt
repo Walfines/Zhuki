@@ -1,14 +1,22 @@
 package com.example.Zhuki
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.MediaPlayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
@@ -24,6 +32,7 @@ fun GameScreen(
     speedMultiplier: Float,
     maxRoaches: Int,
     roundDurationSec: Int,
+    isActive: Boolean,
     onGameOver: (GameStats) -> Unit
 ) {
     var stats by remember { mutableStateOf(GameStats()) }
@@ -33,21 +42,85 @@ fun GameScreen(
     var nextId by remember { mutableLongStateOf(0L) }
     var gameFinished by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val currentOnGameOver by rememberUpdatedState(onGameOver)
+    val currentStats by rememberUpdatedState(stats)
 
-    // Таймер
-    LaunchedEffect(Unit) {
-        while (timeLeft > 0 && !gameFinished) {
-            delay(1000)
-            timeLeft--
-        }
-        if (!gameFinished) {
+    var isBonusActive by remember { mutableStateOf(false) }
+    var bonusTimeLeft by remember { mutableIntStateOf(0) }
+    var tiltX by remember { mutableFloatStateOf(0f) }
+    var tiltY by remember { mutableFloatStateOf(0f) }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    DisposableEffect(isActive) {
+        if (!isActive) {
             gameFinished = true
-            currentOnGameOver(stats)
+            currentOnGameOver(currentStats)
+        }
+        onDispose {
+            if (!gameFinished) {
+                gameFinished = true
+                currentOnGameOver(currentStats)
+            }
         }
     }
 
-    // Спавн
+    LaunchedEffect(Unit) {
+        try {
+            mediaPlayer = MediaPlayer.create(context, R.raw.bug_scream)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                event?.let {
+                    tiltX = it.values[0]
+                    tiltY = it.values[1]
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        accelerometer?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+        onDispose { sensorManager.unregisterListener(listener) }
+    }
+
+    LaunchedEffect(isBonusActive) {
+        if (isBonusActive) {
+            mediaPlayer?.start()
+            while (bonusTimeLeft > 0) {
+                delay(1000)
+                bonusTimeLeft--
+            }
+            isBonusActive = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (isActive && !gameFinished) {
+            delay(15000)
+            if (!gameFinished) {
+                isBonusActive = true
+                bonusTimeLeft = 20
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (timeLeft > 0 && !gameFinished && isActive) {
+            delay(1000)
+            timeLeft--
+        }
+        if (!gameFinished && isActive) {
+            gameFinished = true
+            currentOnGameOver(currentStats)
+        }
+    }
+
     LaunchedEffect(maxRoaches, gameFinished) {
         if (gameFinished) return@LaunchedEffect
         while (isActive && !gameFinished) {
@@ -58,8 +131,7 @@ fun GameScreen(
         }
     }
 
-    // Движение
-    LaunchedEffect(gameFinished) {
+    LaunchedEffect(gameFinished, isActive) {
         if (gameFinished) return@LaunchedEffect
         while (isActive && !gameFinished) {
             delay(16)
@@ -69,21 +141,31 @@ fun GameScreen(
                 var ny = bug.y + bug.vy
                 var nvx = bug.vx
                 var nvy = bug.vy
-                if (nx < 0f || nx > 1f) { nvx = -nvx; nx = nx.coerceIn(0f, 1f) }
-                if (ny < 0f || ny > 1f) { nvy = -nvy; ny = ny.coerceIn(0f, 1f) }
+
+                if (isBonusActive) {
+                    val maxTilt = 5f
+                    val safeTiltX = tiltX.coerceIn(-maxTilt, maxTilt)
+                    val safeTiltY = tiltY.coerceIn(-maxTilt, maxTilt)
+                    nx -= safeTiltX * 0.003f
+                    ny -= safeTiltY * 0.003f
+                }
+
+                if (nx < 0f || nx > 1f) { nvx = -nvx }
+                if (ny < 0f || ny > 1f) { nvy = -nvy }
+
+                nx = nx.coerceIn(0f, 1f)
+                ny = ny.coerceIn(0f, 1f)
+
                 newList.add(bug.copy(x = nx, y = ny, vx = nvx, vy = nvy))
             }
             bugs = newList
         }
     }
 
-    // ПРИ ПЕРЕКЛЮЧЕНИИ ВКЛАДКИ ИГРА ПРЕРЫВАЕТСЯ
     DisposableEffect(Unit) {
         onDispose {
-            if (!gameFinished) {
-                gameFinished = true
-                currentOnGameOver(stats)
-            }
+            mediaPlayer?.release()
+            mediaPlayer = null
         }
     }
 
@@ -132,6 +214,14 @@ fun GameScreen(
         ) {
             Text("Очки: ${stats.score}", style = MaterialTheme.typography.titleMedium)
             Text("Время: $timeLeft", style = MaterialTheme.typography.titleMedium)
+        }
+
+        if (isBonusActive) {
+            Text(
+                text = "БОНУС! Наклони телефон!",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 50.dp)
+            )
         }
     }
 }

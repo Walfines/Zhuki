@@ -9,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -25,13 +24,9 @@ fun UserSelectScreen(
     var showDeleteConfirm by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshData()
-    }
+    LaunchedEffect(Unit) { viewModel.refreshData() }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
         Text("Выберите игрока", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(16.dp))
 
@@ -42,14 +37,9 @@ fun UserSelectScreen(
             items(users) { name ->
                 val isSelected = (selectedUser == name)
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedUser = name },
+                    modifier = Modifier.fillMaxWidth().clickable { selectedUser = name },
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else
-                            MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                     ),
                     border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                 ) {
@@ -59,14 +49,10 @@ fun UserSelectScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = name,
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = name, style = MaterialTheme.typography.bodyLarge,
                             color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                         )
-
-                        IconButton(onClick = {
-                            scope.launch { selectedProfile = viewModel.getUserProfile(name) }
-                        }) {
+                        IconButton(onClick = { scope.launch { selectedProfile = viewModel.getUserProfile(name) } }) {
                             Text("⋮", style = MaterialTheme.typography.titleLarge)
                         }
                     }
@@ -75,7 +61,6 @@ fun UserSelectScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-
         Button(
             onClick = { if (selectedUser != null) onUserSelected(selectedUser!!) },
             enabled = selectedUser != null,
@@ -85,7 +70,6 @@ fun UserSelectScreen(
         }
     }
 
-    // Окно с анкетой
     if (selectedProfile != null) {
         AlertDialog(
             onDismissRequest = { selectedProfile = null },
@@ -100,25 +84,16 @@ fun UserSelectScreen(
                     Text("Рекорд: ${selectedProfile!!.score}", style = MaterialTheme.typography.titleMedium)
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { selectedProfile = null }) { Text("Закрыть") }
-            },
+            confirmButton = { TextButton(onClick = { selectedProfile = null }) { Text("Закрыть") } },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        // При нажатии удалить, открываем второе окно подтверждения
-                        showDeleteConfirm = selectedProfile!!.userName
-                        selectedProfile = null
-                    },
+                    onClick = { showDeleteConfirm = selectedProfile!!.userName; selectedProfile = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Удалить игрока")
-                }
+                ) { Text("Удалить игрока") }
             }
         )
     }
 
-    // Окно подтверждения удаления
     if (showDeleteConfirm != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = null },
@@ -126,17 +101,11 @@ fun UserSelectScreen(
             text = { Text("Вы уверены, что хотите удалить ${showDeleteConfirm} и всю его историю игр?") },
             confirmButton = {
                 Button(
-                    onClick = {
-                        viewModel.deleteUser(showDeleteConfirm!!)
-                        if (selectedUser == showDeleteConfirm) selectedUser = null
-                        showDeleteConfirm = null
-                    },
+                    onClick = { viewModel.deleteUser(showDeleteConfirm!!); if (selectedUser == showDeleteConfirm) selectedUser = null; showDeleteConfirm = null },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text("Да, удалить") }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = null }) { Text("Отмена") }
-            }
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = null }) { Text("Отмена") } }
         )
     }
 }

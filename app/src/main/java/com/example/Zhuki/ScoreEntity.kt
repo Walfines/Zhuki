@@ -14,7 +14,6 @@ data class ScoreEntity(
     val accuracy: Float,
     val timestamp: Long = System.currentTimeMillis(),
 
-    // Данные из анкеты
     val gender: String = "Не указан",
     val course: String = "Не указан",
     val birthDate: String = "Не указана",

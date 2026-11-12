@@ -1,6 +1,7 @@
 package com.example.Zhuki
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,7 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -18,6 +23,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -62,14 +68,12 @@ fun MainTabsScreen() {
             when (page) {
                 0 -> RegistrationScreen(
                     onPlayerRegistered = { name ->
-                        // Просто сохраняем и НЕ переключаем вкладку
                         currentUser = name
                         prefs.edit().putString("current_user", name).apply()
                     }
                 )
                 1 -> {
                     if (currentUser == null) {
-                        // Показываем только выбор игрока (без поля ввода)
                         UserSelectScreen(
                             viewModel = gameViewModel,
                             onUserSelected = { name ->
@@ -85,6 +89,7 @@ fun MainTabsScreen() {
                                     speedMultiplier = speed,
                                     maxRoaches = maxRoaches,
                                     roundDurationSec = roundDuration,
+                                    isActive = (pagerState.currentPage == 1),
                                     onGameOver = { s ->
                                         gameViewModel.saveScore(
                                             userName = currentUser!!,
