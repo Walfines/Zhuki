@@ -5,7 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.media.SoundPool
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -50,7 +51,34 @@ fun GameScreen(
     var bonusTimeLeft by remember { mutableIntStateOf(0) }
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
-    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    var soundId by remember { mutableIntStateOf(0) }
+    var soundPool by remember { mutableStateOf<SoundPool?>(null) }
+
+    var goldPrice by remember { mutableStateOf(8000.0) }
+    var spawnCounter by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val pool = SoundPool.Builder()
+                .setMaxStreams(1)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                ).build()
+            soundId = pool.load(context, R.raw.bug_scream, 1)
+            soundPool = pool
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val price = GoldRepository.fetchAndSaveGoldPrice(context)
+        if (price != null) goldPrice = price
+    }
 
     DisposableEffect(isActive) {
         if (!isActive) {
@@ -62,14 +90,6 @@ fun GameScreen(
                 gameFinished = true
                 currentOnGameOver(currentStats)
             }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        try {
-            mediaPlayer = MediaPlayer.create(context, R.raw.bug_scream)
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -91,7 +111,7 @@ fun GameScreen(
 
     LaunchedEffect(isBonusActive) {
         if (isBonusActive) {
-            mediaPlayer?.start()
+            try { soundPool?.play(soundId, 1f, 1f, 1, 0, 1f) } catch (e: Exception) {}
             while (bonusTimeLeft > 0) {
                 delay(1000)
                 bonusTimeLeft--
@@ -105,7 +125,7 @@ fun GameScreen(
             delay(15000)
             if (!gameFinished) {
                 isBonusActive = true
-                bonusTimeLeft = 20
+                bonusTimeLeft = 10
             }
         }
     }
@@ -124,8 +144,12 @@ fun GameScreen(
     LaunchedEffect(maxRoaches, gameFinished) {
         if (gameFinished) return@LaunchedEffect
         while (isActive && !gameFinished) {
-            if (bugs.size < maxRoaches) {
-                bugs = bugs + spawnBug(nextId++, speedMultiplier)
+            spawnCounter++
+            val spawnGold = (spawnCounter % 28 == 0)
+
+            if (bugs.size < maxRoaches || spawnGold) {
+                val newBug = spawnBug(nextId++, speedMultiplier, if (spawnGold) BugType.GOLD else null)
+                bugs = bugs + newBug
             }
             delay(700)
         }
@@ -164,8 +188,8 @@ fun GameScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            mediaPlayer?.release()
-            mediaPlayer = null
+            soundPool?.release()
+            soundPool = null
         }
     }
 
@@ -185,7 +209,12 @@ fun GameScreen(
                         dx * dx + dy * dy <= r * r
                     }
                     if (hit != null) {
-                        stats = stats.copy(score = stats.score + hit.type.score, hits = stats.hits + 1)
+                        val points = if (hit.type == BugType.GOLD) {
+                            (goldPrice / 100).toInt().coerceAtLeast(1)
+                        } else {
+                            hit.type.score
+                        }
+                        stats = stats.copy(score = stats.score + points, hits = stats.hits + 1)
                         bugs = bugs - hit
                     } else {
                         stats = stats.copy(score = (stats.score - 1).coerceAtLeast(0), misses = stats.misses + 1)
@@ -226,9 +255,9 @@ fun GameScreen(
     }
 }
 
-private fun spawnBug(id: Long, speedMultiplier: Float): Bug {
+private fun spawnBug(id: Long, speedMultiplier: Float, forcedType: BugType? = null): Bug {
     val rnd = Random.Default
-    val type = when (rnd.nextInt(100)) {
+    val type = forcedType ?: when (rnd.nextInt(100)) {
         in 0..69 -> BugType.COMMON
         in 70..89 -> BugType.FAST
         else -> BugType.RARE

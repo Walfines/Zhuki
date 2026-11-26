@@ -1,6 +1,5 @@
 package com.example.Zhuki
 
-
 data class Zodiac(
     val name: String,
     val iconRes: Int
@@ -15,7 +14,6 @@ data class PlayerData(
     val zodiac: Zodiac
 )
 
-
 enum class BugType(
     val displayName: String,
     val score: Int,
@@ -25,7 +23,8 @@ enum class BugType(
 ) {
     COMMON("Обычный", 1, 1.0f, 56, R.drawable.bug_common),
     FAST("Быстрый", 3, 1.8f, 40, R.drawable.bug_fast),
-    RARE("Редкий", 5, 1.2f, 72, R.drawable.bug_rare)
+    RARE("Редкий", 5, 1.2f, 72, R.drawable.bug_rare),
+    GOLD("Золотой", 10, 1.2f, 108, R.drawable.bug_rare)
 }
 
 data class Bug(
