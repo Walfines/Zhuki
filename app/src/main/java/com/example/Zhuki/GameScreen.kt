@@ -22,11 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
+import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun GameScreen(
@@ -34,31 +30,17 @@ fun GameScreen(
     maxRoaches: Int,
     roundDurationSec: Int,
     isActive: Boolean,
-    onGameOver: (GameStats) -> Unit
+    viewModel: GameViewModel = koinViewModel()
 ) {
-    var stats by remember { mutableStateOf(GameStats()) }
-    var bugs by remember { mutableStateOf<List<Bug>>(emptyList()) }
-    var timeLeft by remember { mutableIntStateOf(roundDurationSec) }
-    var fieldSize by remember { mutableStateOf(IntSize.Zero) }
-    var nextId by remember { mutableLongStateOf(0L) }
-    var gameFinished by remember { mutableStateOf(false) }
-
     val context = LocalContext.current
-    val currentOnGameOver by rememberUpdatedState(onGameOver)
-    val currentStats by rememberUpdatedState(stats)
-
-    var isBonusActive by remember { mutableStateOf(false) }
-    var bonusTimeLeft by remember { mutableIntStateOf(0) }
+    var fieldSize by remember { mutableStateOf(IntSize.Zero) }
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
-
-    var soundId by remember { mutableIntStateOf(0) }
     var soundPool by remember { mutableStateOf<SoundPool?>(null) }
-
-    var goldPrice by remember { mutableStateOf(8000.0) }
-    var spawnCounter by remember { mutableIntStateOf(0) }
+    var soundId by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
+        viewModel.startGame(speedMultiplier, maxRoaches, roundDurationSec)
         try {
             val pool = SoundPool.Builder()
                 .setMaxStreams(1)
@@ -70,137 +52,42 @@ fun GameScreen(
                 ).build()
             soundId = pool.load(context, R.raw.bug_scream, 1)
             soundPool = pool
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        val price = GoldRepository.fetchAndSaveGoldPrice(context)
-        if (price != null) goldPrice = price
-    }
-
-    DisposableEffect(isActive) {
-        if (!isActive) {
-            gameFinished = true
-            currentOnGameOver(currentStats)
-        }
-        onDispose {
-            if (!gameFinished) {
-                gameFinished = true
-                currentOnGameOver(currentStats)
-            }
-        }
+        } catch (_: Exception) { }
     }
 
     DisposableEffect(Unit) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent?) {
-                event?.let {
-                    tiltX = it.values[0]
-                    tiltY = it.values[1]
-                }
+            override fun onSensorChanged(e: SensorEvent?) {
+                e?.let { tiltX = it.values[0]; tiltY = it.values[1] }
             }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
-        accelerometer?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-        onDispose { sensorManager.unregisterListener(listener) }
-    }
-
-    LaunchedEffect(isBonusActive) {
-        if (isBonusActive) {
-            try { soundPool?.play(soundId, 1f, 1f, 1, 0, 1f) } catch (e: Exception) {}
-            while (bonusTimeLeft > 0) {
-                delay(1000)
-                bonusTimeLeft--
-            }
-            isBonusActive = false
-        }
+        acc?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+        onDispose { sm.unregisterListener(listener) }
     }
 
     LaunchedEffect(Unit) {
-        while (isActive && !gameFinished) {
-            delay(15000)
-            if (!gameFinished) {
-                isBonusActive = true
-                bonusTimeLeft = 10
-            }
-        }
+        viewModel.moveBugs(tiltX, tiltY)
     }
 
-    LaunchedEffect(Unit) {
-        while (timeLeft > 0 && !gameFinished && isActive) {
-            delay(1000)
-            timeLeft--
-        }
-        if (!gameFinished && isActive) {
-            gameFinished = true
-            currentOnGameOver(currentStats)
-        }
-    }
-
-    LaunchedEffect(maxRoaches, gameFinished) {
-        if (gameFinished) return@LaunchedEffect
-        while (isActive && !gameFinished) {
-            spawnCounter++
-            val spawnGold = (spawnCounter % 28 == 0)
-
-            if (bugs.size < maxRoaches || spawnGold) {
-                val newBug = spawnBug(nextId++, speedMultiplier, if (spawnGold) BugType.GOLD else null)
-                bugs = bugs + newBug
-            }
-            delay(700)
-        }
-    }
-
-    LaunchedEffect(gameFinished, isActive) {
-        if (gameFinished) return@LaunchedEffect
-        while (isActive && !gameFinished) {
-            delay(16)
-            val newList = ArrayList<Bug>(bugs.size)
-            for (bug in bugs) {
-                var nx = bug.x + bug.vx
-                var ny = bug.y + bug.vy
-                var nvx = bug.vx
-                var nvy = bug.vy
-
-                if (isBonusActive) {
-                    val maxTilt = 5f
-                    val safeTiltX = tiltX.coerceIn(-maxTilt, maxTilt)
-                    val safeTiltY = tiltY.coerceIn(-maxTilt, maxTilt)
-                    nx -= safeTiltX * 0.003f
-                    ny -= safeTiltY * 0.003f
-                }
-
-                if (nx < 0f || nx > 1f) { nvx = -nvx }
-                if (ny < 0f || ny > 1f) { nvy = -nvy }
-
-                nx = nx.coerceIn(0f, 1f)
-                ny = ny.coerceIn(0f, 1f)
-
-                newList.add(bug.copy(x = nx, y = ny, vx = nvx, vy = nvy))
-            }
-            bugs = newList
-        }
+    LaunchedEffect(viewModel.isBonusActive) {
+        if (viewModel.isBonusActive) soundPool?.play(soundId, 1f, 1f, 1, 0, 1f)
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            soundPool?.release()
-            soundPool = null
-        }
+        onDispose { soundPool?.release(); soundPool = null }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { fieldSize = it }
-            .pointerInput(gameFinished) {
-                if (gameFinished) return@pointerInput
+            .pointerInput(viewModel.gameFinished) {
+                if (viewModel.gameFinished) return@pointerInput
                 detectTapGestures { offset ->
-                    val hit = bugs.firstOrNull { bug ->
+                    val hit = viewModel.bugs.firstOrNull { bug ->
                         val bx = bug.x * fieldSize.width
                         val by = bug.y * fieldSize.height
                         val r = with(density) { bug.type.sizeDp.dp.toPx() } / 2
@@ -208,26 +95,19 @@ fun GameScreen(
                         val dy = offset.y - by
                         dx * dx + dy * dy <= r * r
                     }
-                    if (hit != null) {
-                        val points = if (hit.type == BugType.GOLD) {
-                            (goldPrice / 100).toInt().coerceAtLeast(1)
-                        } else {
-                            hit.type.score
-                        }
-                        stats = stats.copy(score = stats.score + points, hits = stats.hits + 1)
-                        bugs = bugs - hit
-                    } else {
-                        stats = stats.copy(score = (stats.score - 1).coerceAtLeast(0), misses = stats.misses + 1)
-                    }
+                    if (hit != null) viewModel.onBugTapped(hit) else viewModel.onMiss()
                 }
             }
     ) {
         val density = LocalDensity.current
-        bugs.forEach { bug ->
+        viewModel.bugs.forEach { bug ->
             val pxDp = with(density) { (bug.x * fieldSize.width).toDp() }
             val pyDp = with(density) { (bug.y * fieldSize.height).toDp() }
             Box(
-                modifier = Modifier.offset(x = pxDp - bug.type.sizeDp.dp / 2, y = pyDp - bug.type.sizeDp.dp / 2)
+                modifier = Modifier.offset(
+                    x = pxDp - bug.type.sizeDp.dp / 2,
+                    y = pyDp - bug.type.sizeDp.dp / 2
+                )
             ) {
                 Image(
                     painter = painterResource(id = bug.type.iconRes),
@@ -241,11 +121,11 @@ fun GameScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Очки: ${stats.score}", style = MaterialTheme.typography.titleMedium)
-            Text("Время: $timeLeft", style = MaterialTheme.typography.titleMedium)
+            Text("Очки: ${viewModel.stats.score}", style = MaterialTheme.typography.titleMedium)
+            Text("Время: ${viewModel.timeLeft}", style = MaterialTheme.typography.titleMedium)
         }
 
-        if (isBonusActive) {
+        if (viewModel.isBonusActive) {
             Text(
                 text = "БОНУС! Наклони телефон!",
                 style = MaterialTheme.typography.titleLarge,
@@ -253,19 +133,4 @@ fun GameScreen(
             )
         }
     }
-}
-
-private fun spawnBug(id: Long, speedMultiplier: Float, forcedType: BugType? = null): Bug {
-    val rnd = Random.Default
-    val type = forcedType ?: when (rnd.nextInt(100)) {
-        in 0..69 -> BugType.COMMON
-        in 70..89 -> BugType.FAST
-        else -> BugType.RARE
-    }
-    val baseSpeed = 0.004f * speedMultiplier * type.speedFactor
-    val angle = rnd.nextFloat() * 2f * Math.PI.toFloat()
-    return Bug(
-        id = id, type = type, x = rnd.nextFloat(), y = rnd.nextFloat(),
-        vx = cos(angle) * baseSpeed, vy = sin(angle) * baseSpeed
-    )
 }

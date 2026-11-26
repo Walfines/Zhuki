@@ -1,7 +1,6 @@
 package com.example.Zhuki
 
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,21 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import org.koin.androidx.compose.koinViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -47,11 +41,27 @@ fun MainTabsScreen() {
     val maxRoaches = prefs.getFloat("maxRoaches", 10f).toInt()
     val roundDuration = prefs.getFloat("roundDuration", 60f).toInt()
 
-    val gameViewModel: GameViewModel = viewModel()
+    val gameViewModel: GameViewModel = koinViewModel()
 
     var currentUser by remember { mutableStateOf(prefs.getString("current_user", null)) }
     var gameStats by remember { mutableStateOf<GameStats?>(null) }
-    var gameKey by remember { mutableIntStateOf(0) }
+
+    // Подписываемся на событие окончания игры
+    LaunchedEffect(Unit) {
+        gameViewModel.gameOverEvent.collect { s ->
+            gameViewModel.saveScore(
+                userName = currentUser ?: "Неизвестный",
+                score = s.score,
+                difficulty = speed.toInt(),
+                hits = s.hits, misses = s.misses, accuracy = s.accuracy,
+                gender = prefs.getString("user_gender", "Не указан") ?: "Не указан",
+                course = prefs.getString("user_course", "Не указан") ?: "Не указан",
+                birthDate = prefs.getString("user_birth", "Не указана") ?: "Не указана",
+                zodiacName = prefs.getString("user_zodiac", "Неизвестно") ?: "Неизвестно"
+            )
+            gameStats = s
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = pagerState.currentPage) {
@@ -84,36 +94,25 @@ fun MainTabsScreen() {
                     } else {
                         val stats = gameStats
                         if (stats == null) {
-                            key(gameKey) {
-                                GameScreen(
-                                    speedMultiplier = speed,
-                                    maxRoaches = maxRoaches,
-                                    roundDurationSec = roundDuration,
-                                    isActive = (pagerState.currentPage == 1),
-                                    onGameOver = { s ->
-                                        gameViewModel.saveScore(
-                                            userName = currentUser!!,
-                                            score = s.score,
-                                            difficulty = speed.toInt(),
-                                            hits = s.hits, misses = s.misses, accuracy = s.accuracy,
-                                            gender = prefs.getString("user_gender", "Не указан") ?: "Не указан",
-                                            course = prefs.getString("user_course", "Не указан") ?: "Не указан",
-                                            birthDate = prefs.getString("user_birth", "Не указана") ?: "Не указана",
-                                            zodiacName = prefs.getString("user_zodiac", "Неизвестно") ?: "Неизвестно"
-                                        )
-                                        gameStats = s
-                                    }
-                                )
-                            }
+                            GameScreen(
+                                speedMultiplier = speed,
+                                maxRoaches = maxRoaches,
+                                roundDurationSec = roundDuration,
+                                isActive = (pagerState.currentPage == 1),
+                                viewModel = gameViewModel
+                            )
                         } else {
                             GameOverScreen(
                                 stats = stats,
-                                onRestart = { gameStats = null; gameKey++ },
+                                onRestart = {
+                                    gameStats = null
+                                    gameViewModel.stopTimers()
+                                },
                                 onChangeUser = {
                                     currentUser = null
                                     prefs.edit().remove("current_user").apply()
                                     gameStats = null
-                                    gameKey++
+                                    gameViewModel.stopTimers()
                                 }
                             )
                         }
